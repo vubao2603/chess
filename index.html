@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>Đăng nhập & Chơi Cờ Vua với Bot (Offline)</title>
+  <style>
+    :root{--bg:#f5f8ff;--card:#fff;--accent:#2f6fff;}
+    *{box-sizing:border-box}
+    body{font-family:Arial,Helvetica,sans-serif;margin:0;background:linear-gradient(135deg,#eaf2ff,var(--bg));display:flex;justify-content:center;align-items:flex-start;padding:20px;}
+    .wrap{width:960px;max-width:100%;}
+    .card{background:var(--card);padding:16px;border-radius:12px;box-shadow:0 10px 30px rgba(20,40,80,0.08);margin-bottom:12px;}
+    h2{color:var(--accent);margin:0 0 10px 0}
+    label{display:block;margin:8px 0 6px;font-weight:600}
+    input{width:100%;padding:10px;border-radius:8px;border:1px solid #e0e6f0}
+    button{padding:10px 12px;border-radius:8px;border:none;background:var(--accent);color:#fff;cursor:pointer;margin:4px 4px 0 0}
+    button.ghost{background:#eef4ff;color:var(--accent);border:1px solid #d7e4ff}
+    .hidden{display:none}
+    .users-list{max-height:120px; overflow:auto; padding:8px;border-radius:8px;background:#fbfcff;border:1px dashed #e6eefc;font-size:13px;color:#555}
+
+    /* Board styles */
+    .board {
+      display: grid;
+      grid-template-columns: repeat(8, 60px);
+      grid-template-rows: repeat(8, 60px);
+      border: 4px solid #333;
+      margin:20px auto;
+    }
+    .square {
+      width: 60px; height: 60px;
+      display:flex;align-items:center;justify-content:center;
+      font-size:38px;cursor:pointer;user-select:none;
+    }
+    .light { background:#f0d9b5; }
+    .dark { background:#b58863; }
+    .highlight{outline:3px solid yellow;}
+    #info{text-align:center;margin-top:10px;font-weight:bold}
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- AUTH -->
+  <div id="authArea" class="card">
+    <h2>Đăng ký / Đăng nhập</h2>
+    <div id="registerBlock">
+      <label>Tạo tài khoản</label>
+      <input id="regUser" type="text" placeholder="Tên đăng nhập">
+      <input id="regPass" type="password" placeholder="Mật khẩu">
+      <div>
+        <button onclick="onRegister()">Đăng ký</button>
+        <button class="ghost" onclick="showLogin()">Đã có tài khoản → Đăng nhập</button>
+      </div>
+      <div style="margin-top:8px">
+        <div class="users-list" id="usersList"></div>
+      </div>
+    </div>
+    <div id="loginBlock" class="hidden">
+      <label>Đăng nhập</label>
+      <input id="logUser" type="text" placeholder="Tên đăng nhập">
+      <input id="logPass" type="password" placeholder="Mật khẩu">
+      <div>
+        <button onclick="onLogin()">Đăng nhập</button>
+        <button class="ghost" onclick="showRegister()">Tạo mới</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GAME -->
+  <div id="gameArea" class="card hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h2>Cờ vua với Bot</h2>
+      <div>
+        <span id="welcome" style="font-size:13px;color:#555"></span>
+        <button class="ghost" onclick="onLogout()">Đăng xuất</button>
+      </div>
+    </div>
+    <div id="board" class="board"></div>
+    <div id="info">Trạng thái: chờ bắt đầu...</div>
+    <div style="text-align:center;margin-top:8px">
+      <button onclick="resetGame()">Ván mới</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ================== AUTH ================== */
+async function hashPasswordSHA256(password){
+  const enc=new TextEncoder();
+  const data=enc.encode(password);
+  const hashBuffer=await crypto.subtle.digest('SHA-256',data);
+  return Array.from(new Uint8Array(hashBuffer)).map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+function loadUsers(){try{const raw=localStorage.getItem('users');return raw?JSON.parse(raw):{};}catch(e){return {};}}
+function saveUsers(obj){localStorage.setItem('users',JSON.stringify(obj));}
+function refreshUsers(){
+  const u=loadUsers(), list=document.getElementById('usersList');
+  list.innerHTML=""; const keys=Object.keys(u);
+  if(keys.length===0){list.textContent="Chưa có tài khoản";return;}
+  keys.forEach(k=>{const el=document.createElement('div');el.textContent=u[k].display;list.appendChild(el);});
+}
+function showRegister(){document.getElementById('registerBlock').classList.remove('hidden');document.getElementById('loginBlock').classList.add('hidden');}
+function showLogin(){document.getElementById('registerBlock').classList.add('hidden');document.getElementById('loginBlock').classList.remove('hidden');}
+function showGame(username){document.getElementById('authArea').classList.add('hidden');document.getElementById('gameArea').classList.remove('hidden');document.getElementById('welcome').textContent="Xin chào, "+username;}
+async function onRegister(){
+  const user=document.getElementById('regUser').value.trim();
+  const pass=document.getElementById('regPass').value;
+  if(!user||!pass){alert("Nhập đầy đủ");return;}
+  const key=user.toLowerCase();const users=loadUsers();
+  if(users[key]){alert("Tài khoản đã tồn tại");return;}
+  users[key]={hash:await hashPasswordSHA256(pass),display:user};
+  saveUsers(users);refreshUsers();alert("Đăng ký thành công! Đăng nhập để chơi.");showLogin();
+}
+async function onLogin(){
+  const user=document.getElementById('logUser').value.trim();
+  const pass=document.getElementById('logPass').value;
+  const key=user.toLowerCase(),users=loadUsers();
+  if(!users[key]){alert("Không tồn tại");return;}
+  if(await hashPasswordSHA256(pass)===users[key].hash){
+    localStorage.setItem('currentUser',key);
+    showGame(users[key].display||key); resetGame();
+  } else alert("Sai mật khẩu");
+}
+function onLogout(){localStorage.removeItem('currentUser');location.reload();}
+
+/* ================== CHESS ================== */
+const PIECES={'P':'♙','R':'♖','N':'♘','B':'♗','Q':'♕','K':'♔','p':'♟','r':'♜','n':'♞','b':'♝','q':'♛','k':'♚'};
+const START_FEN="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+function fenToBoard(fen){const rows=fen.split("/");const board=[];for(let r=0;r<8;r++){const row=[];for(const ch of rows[r]){if(isNaN(ch))row.push(ch);else for(let i=0;i<+ch;i++)row.push("");}board.push(row);}return board;}
+
+let gameBoard,selected=null,turn="w";
+const boardEl=document.getElementById("board");
+
+function renderBoard(){
+  boardEl.innerHTML="";
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+    const sq=document.createElement("div");
+    sq.className="square "+(((r+c)%2==0)?"light":"dark");
+    sq.dataset.r=r;sq.dataset.c=c;
+    const p=gameBoard[r][c];if(p)sq.textContent=PIECES[p];
+    if(selected&&selected.r===r&&selected.c===c)sq.classList.add("highlight");
+    sq.onclick=()=>onSquareClick(r,c);boardEl.appendChild(sq);
+  }
+  document.getElementById("info").textContent="Trạng thái: lượt "+(turn==="w"?"Trắng (bạn)":"Đen (Bot)");
+}
+function legalMoves(r,c){
+  const p=gameBoard[r][c];if(!p)return[];const moves=[];
+  if(p==="P"){if(r>0&&!gameBoard[r-1][c])moves.push({r:r-1,c:c});
+    if(r===6&&!gameBoard[r-1][c]&&!gameBoard[r-2][c])moves.push({r:r-2,c:c});
+    if(r>0&&c>0&&gameBoard[r-1][c-1]&&gameBoard[r-1][c-1]===gameBoard[r-1][c-1].toLowerCase())moves.push({r:r-1,c:c-1});
+    if(r>0&&c<7&&gameBoard[r-1][c+1]&&gameBoard[r-1][c+1]===gameBoard[r-1][c+1].toLowerCase())moves.push({r:r-1,c:c+1});}
+  if(p==="p"){if(r<7&&!gameBoard[r+1][c])moves.push({r:r+1,c:c});
+    if(r===1&&!gameBoard[r+1][c]&&!gameBoard[r+2][c])moves.push({r:r+2,c:c});
+    if(r<7&&c>0&&gameBoard[r+1][c-1]&&gameBoard[r+1][c-1]===gameBoard[r+1][c-1].toUpperCase())moves.push({r:r+1,c:c-1});
+    if(r<7&&c<7&&gameBoard[r+1][c+1]&&gameBoard[r+1][c+1]===gameBoard[r+1][c+1].toUpperCase())moves.push({r:r+1,c:c+1});}
+  return moves;
+}
+function onSquareClick(r,c){
+  if(turn!=="w")return;
+  if(selected){
+    const moves=legalMoves(selected.r,selected.c);
+    if(moves.some(m=>m.r===r&&m.c===c)){
+      gameBoard[r][c]=gameBoard[selected.r][selected.c];gameBoard[selected.r][selected.c]="";
+      selected=null;turn="b";renderBoard();setTimeout(botMove,500);
+    } else {selected=null;renderBoard();}
+  } else {
+    const p=gameBoard[r][c];if(p&&p===p.toUpperCase()){selected={r,c};renderBoard();}
+  }
+}
+function botMove(){
+  const moves=[];
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){const p=gameBoard[r][c];
+    if(p&&p===p.toLowerCase()){const ms=legalMoves(r,c);
+      for(const m of ms)moves.push({from:{r,c},to:m,capture:!!gameBoard[m.r][m.c]});}}
+  if(moves.length===0){alert("Bot hết nước! Bạn thắng.");return;}
+  let chosen=moves.find(m=>m.capture)||moves[Math.floor(Math.random()*moves.length)];
+  gameBoard[chosen.to.r][chosen.to.c]=gameBoard[chosen.from.r][chosen.from.c];
+  gameBoard[chosen.from.r][chosen.from.c]="";turn="w";renderBoard();
+}
+function resetGame(){gameBoard=fenToBoard(START_FEN);turn="w";selected=null;renderBoard();}
+
+/* init */
+(function initPage(){
+  refreshUsers();const cur=localStorage.getItem('currentUser');
+  if(cur){const users=loadUsers();if(users[cur]){showGame(users[cur].display||cur);resetGame();return;}else localStorage.removeItem('currentUser');}
+  showRegister();
+})();
+</script>
+</body>
+</html>
